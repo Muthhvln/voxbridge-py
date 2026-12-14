@@ -1,0 +1,41 @@
+name: Build VoxBridge Releases
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    strategy:
+      matrix:
+        include:
+          - os: windows-latest
+            name: VoxBridge-Windows.exe
+            add_data: "fonts;fonts"
+            bin_path: dist/VoxBridge.exe
+          - os: ubuntu-latest
+            name: VoxBridge-Linux
+            add_data: "fonts:fonts"
+            bin_path: dist/VoxBridge
+
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install dependencies
+        run: pip install -r requirements.txt pyinstaller
+      - name: Build binary
+        run: pyinstaller --onefile --windowed --name "VoxBridge" --add-data "${{ matrix.add_data }}" main.py
+      - name: Rename artifact
+        shell: bash
+        run: mv "${{ matrix.bin_path }}" "${{ matrix.name }}"
+      - name: Upload to GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: ${{ matrix.name }}
