@@ -543,7 +543,7 @@ class FloatingHUD(QWidget):
 
         self.setObjectName("MainRoot")
         self.setWindowTitle("VoxBridge — Live Voice Translator")
-        self.setMinimumSize(720, 520)
+        self.setMinimumSize(920, 620)
         self.resize(960, 680)
 
         t = THEMES[self.theme_name]
