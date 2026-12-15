@@ -15,6 +15,11 @@ LANG_NAMES = {
     "zh": "Chinese (Simplified)",
     "de": "German",
     "es": "Spanish",
+    "te": "Telugu",
+    "ar": "Arabic",
+    "nl": "Dutch",
+    "ko": "Korean",
+    "kn": "Kannada",
 }
 
 GOOGLE_LANG_MAP = {
@@ -24,7 +29,7 @@ GOOGLE_LANG_MAP = {
 EXCLUDE_KEYWORDS = ("whisper", "orpheus", "guard", "safeguard", "tts", "embed")
 PREFERRED_ORDER = ("llama-3.3", "llama-3.1", "gpt-oss-20b", "qwen", "gpt-oss-120b", "gemma")
 
-_groq_cooldown_until = 0.0
+_groq_cooldown_until = float("inf")
 _client = None
 _cached_models = None
 
@@ -146,46 +151,63 @@ def summarize_entries(rows, target_lang: str = "en") -> str:
     if not rows:
         return "No transcripts available to summarize."
 
-    lines = []
+    paired_lines = []
     for r in reversed(rows):
         if len(r) >= 4:
-            spk, orig, tr = r[-3], r[-2], r[-1]
-            text = (tr or orig or "").strip()
-            if text:
-                lines.append(f"{spk}: {text}")
+            spk, orig, tr = r[-3], (r[-2] or "").strip(), (r[-1] or "").strip()
+            if orig and tr and orig != tr:
+                paired_lines.append(f"{spk} | Original: {orig} | Translation: {tr}")
+            elif orig or tr:
+                paired_lines.append(f"{spk}: {orig or tr}")
         elif len(r) >= 2:
-            lines.append(str(r[-1]))
+            txt = str(r[-1]).strip()
+            if txt:
+                paired_lines.append(txt)
 
-    if not lines:
+    if not paired_lines:
         return "No valid transcript text found."
 
-    transcript = "\n".join(lines[-50:])
+    transcript = "\n".join(paired_lines[-50:])
     lang_name = LANG_NAMES.get(target_lang, target_lang)
-    client = _get_client(timeout=15.0, max_retries=1)
+    client = _get_client(timeout=18.0, max_retries=1)
+
+    system_prompt = (
+        f"You are an expert bilingual meeting summarizer. The input contains both Original "
+        f"transcriptions and their Translations. Produce a clean, well-structured summary in "
+        f"BOTH the original spoken language AND {lang_name} using this exact format:\n\n"
+        f"=== Original Language Summary ===\n"
+        f"• (3-5 concise bullet points in the original spoken language)\n\n"
+        f"=== Translated Summary ({lang_name}) ===\n"
+        f"• (matching 3-5 concise bullet points in {lang_name})\n\n"
+        f"=== Key Takeaways ===\n"
+        f"• (1-3 key action items or takeaways — include both original and {lang_name} if languages differ)\n\n"
+        f"If the original language is already {lang_name}, provide only one concise Summary "
+        f"and Key Takeaways without repeating."
+    )
 
     for model in _get_available_models()[:3]:
         try:
             resp = client.chat.completions.create(
                 model=model,
                 messages=[
-                    {
-                        "role": "system",
-                        "content": (
-                            f"Summarize the following conversation transcript into 3-5 clear, "
-                            f"concise bullet points and key takeaways in {lang_name}."
-                        ),
-                    },
+                    {"role": "system", "content": system_prompt},
                     {"role": "user", "content": transcript},
                 ],
                 temperature=0.3,
-                max_tokens=450,
+                max_tokens=750,
             )
             return resp.choices[0].message.content.strip()
         except Exception as e:
             print(f"[Summary {model} Error] {e}")
             continue
 
-    unique = list(dict.fromkeys(lines))
-    top_points = unique[-5:]
-    fallback_text = "Key Points (Rate-limit Fallback):\n" + "\n".join(f"• {pt}" for pt in top_points)
-    return _google_translate(fallback_text, target_lang)
+    unique = list(dict.fromkeys(paired_lines))[-5:]
+    fallback_lines = []
+    for item in unique:
+        if " | Original: " in item and " | Translation: " in item:
+            spk, rest = item.split(" | Original: ", 1)
+            orig, tr = rest.split(" | Translation: ", 1)
+            fallback_lines.append(f"• [{spk}] {orig}\n  -> {tr}")
+        else:
+            fallback_lines.append(f"• {item}")
+    return "Key Points (Rate-limit Fallback):\n" + "\n".join(fallback_lines)

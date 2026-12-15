@@ -14,6 +14,11 @@ SPOKEN_LANGUAGES = [
     ("English", "en"),
     ("Auto", "auto"),
     ("Tamil", "ta"),
+    ("Telugu", "te"),
+    ("Arabic", "ar"),
+    ("Dutch", "nl"),
+    ("Korean", "ko"),
+    ("Kannada", "kn"),
     ("Hindi", "hi"),
     ("Japanese", "ja"),
     ("French", "fr"),
@@ -22,6 +27,11 @@ SPOKEN_LANGUAGES = [
 
 TARGET_LANGUAGES = [
     ("Tamil", "ta"),
+    ("Telugu", "te"),
+    ("Arabic", "ar"),
+    ("Dutch", "nl"),
+    ("Korean", "ko"),
+    ("Kannada", "kn"),
     ("English", "en"),
     ("Hindi", "hi"),
     ("Malayalam", "ml"),
