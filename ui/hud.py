@@ -829,7 +829,7 @@ class FloatingHUD(QWidget):
 
     def _restore_from_mini(self):
         self.mini_hud.hide()
-        self.show()
+        self.showMaximized()
 
     def _on_source_lang_change(self, idx: int):
         self.source_language_changed.emit(self.spoken_combo.itemData(idx))

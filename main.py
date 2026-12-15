@@ -88,7 +88,7 @@ def main():
     ).start()
 
     worker.start()
-    hud.show()
+    hud.showMaximized()
 
     exit_code = app.exec()
     stop_event.set()
