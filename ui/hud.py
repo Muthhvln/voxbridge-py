@@ -386,7 +386,8 @@ class MiniSubtitleBar(QWidget):
         self.setWindowTitle("VoxBridge Floating HUD")
         self.setWindowFlags(Qt.WindowStaysOnTopHint | Qt.FramelessWindowHint | Qt.Tool)
         self.setAttribute(Qt.WA_TranslucentBackground)
-        self.setFixedSize(700, 150)
+        self.setMinimumSize(460, 170)
+        self.resize(540, 210)
 
         root = QVBoxLayout(self)
         root.setContentsMargins(10, 10, 10, 10)
