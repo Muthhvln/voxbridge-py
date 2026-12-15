@@ -1,3 +1,4 @@
+import sys
 import asyncio
 import json
 import socket
@@ -14,7 +15,7 @@ def build_dg_url(lang_code: str) -> str:
     lang_param = "multi" if lang_code == "auto" else lang_code
     return (
         "wss://api.deepgram.com/v1/listen"
-        "?model=nova-2"
+        "?model=nova-3"
         f"&language={lang_param}"
         "&encoding=linear16"
         "&sample_rate=16000"
@@ -33,7 +34,7 @@ def stream_device_to_deepgram(
     pause_event: threading.Event,
     lang_state: dict,
     on_interim,
-    on_final,
+    on_final=None,
 ):
     async def _run():
         while not stop_event.is_set():
@@ -52,7 +53,7 @@ def stream_device_to_deepgram(
 
                     async def sender():
                         loop = asyncio.get_running_loop()
-                        with device.recorder(samplerate=SAMPLE_RATE, channels=1) as rec:
+                        with device.recorder(samplerate=SAMPLE_RATE, channels=(2 if sys.platform == "win32" else 1)) as rec:
                             while not stop_event.is_set():
                                 if lang_state.get("source", "en") != current_lang:
                                     await ws.close()

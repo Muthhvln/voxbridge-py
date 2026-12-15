@@ -55,6 +55,7 @@ def main():
     mic_mute_event = threading.Event()
     remote_mute_event = threading.Event()
     pause_event = threading.Event()
+    lang_state = {"source": "en"}
 
     app = QApplication(sys.argv)
     hud = FloatingHUD()
@@ -64,6 +65,8 @@ def main():
     bridge.interim_ready.connect(hud.update_interim)
     worker.caption_ready.connect(hud.append_caption)
     hud.toggle_pause.connect(lambda p: pause_event.set() if p else pause_event.clear())
+    hud.toggle_pause.emit(True)
+    hud.source_language_changed.connect(lambda code: lang_state.__setitem__("source", code))
     hud.toggle_mic_mute.connect(lambda m: mic_mute_event.set() if m else mic_mute_event.clear())
     hud.toggle_remote_mute.connect(lambda m: remote_mute_event.set() if m else remote_mute_event.clear())
     hud.language_changed.connect(worker.set_target_lang)
@@ -75,12 +78,12 @@ def main():
 
     threading.Thread(
         target=stream_device_to_deepgram,
-        args=(mic, "You", stop_event, mic_mute_event, pause_event, on_interim, on_final),
+        args=(mic, "You", stop_event, mic_mute_event, pause_event, lang_state, on_interim, on_final),
         daemon=True,
     ).start()
     threading.Thread(
         target=stream_device_to_deepgram,
-        args=(loopback, "Remote", stop_event, remote_mute_event, pause_event, on_interim, on_final),
+        args=(loopback, "Remote", stop_event, remote_mute_event, pause_event, lang_state, on_interim, on_final),
         daemon=True,
     ).start()
 

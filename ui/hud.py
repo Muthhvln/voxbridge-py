@@ -1,13 +1,14 @@
 import os
 from datetime import datetime
-from PySide6.QtCore import Qt, Signal, QTimer
+from PySide6.QtCore import Qt, Signal, QTimer, QThread
 from PySide6.QtGui import QColor, QFont, QFontDatabase
 from PySide6.QtWidgets import (
     QApplication, QWidget, QVBoxLayout, QHBoxLayout, QLabel, QPushButton,
     QLineEdit, QComboBox, QStackedWidget, QFrame, QScrollArea,
-    QGraphicsDropShadowEffect, QSizePolicy
+    QGraphicsDropShadowEffect, QSizePolicy, QDialog, QPlainTextEdit
 )
 from storage.db import get_recent_entries, search_entries
+from pipeline.translate import summarize_entries
 
 SPOKEN_LANGUAGES = [
     ("English", "en"),
@@ -369,7 +370,7 @@ class MiniSubtitleBar(QWidget):
         self.fam = fam
         self.theme = theme
         self.font_pt = font_pt
-        self.paused = False
+        self.paused = True
         self.last_speaker = "Remote"
 
         self.setWindowTitle("VoxBridge Floating HUD")
@@ -393,7 +394,7 @@ class MiniSubtitleBar(QWidget):
         self.live_pill = QLabel("● LIVE")
         self.spk_pill = QLabel("Listening")
 
-        self.btn_pause = QPushButton("Pause")
+        self.btn_pause = QPushButton("▶ Start")
         self.btn_pause.clicked.connect(self.pause_requested.emit)
 
         self.btn_exp = QPushButton("Expand")
@@ -406,7 +407,7 @@ class MiniSubtitleBar(QWidget):
         top.addWidget(self.btn_pause)
         top.addWidget(self.btn_exp)
 
-        self.orig_lbl = QLabel("Waiting for speech...")
+        self.orig_lbl = QLabel("Paused — click Start Capture...")
         self.orig_lbl.setWordWrap(True)
 
         self.trans_lbl = QLabel("")
@@ -458,10 +459,10 @@ class MiniSubtitleBar(QWidget):
     def sync_pause_state(self, paused: bool):
         self.paused = paused
         t = self.theme
-        self.btn_pause.setText("Resume" if paused else "Pause")
+        self.btn_pause.setText("▶ Start" if paused else "⏹ Stop")
         bg = t["pause_bg"] if paused else t["on_bg"]
         fg = t["pause_fg"] if paused else t["on_fg"]
-        self.live_pill.setText("● PAUSED" if paused else "● LIVE")
+        self.live_pill.setText("● READY" if paused else "● LIVE")
         self.live_pill.setStyleSheet(
             f"background-color: {bg}; color: {fg}; border-radius: 7px; "
             f"padding: 2px 9px; font-size: 11px; font-weight: 800;"
@@ -492,6 +493,23 @@ class MiniSubtitleBar(QWidget):
             self.windowHandle().startSystemMove()
 
 
+
+class SummaryWorker(QThread):
+    finished = Signal(str)
+
+    def __init__(self, rows, target_lang: str):
+        super().__init__()
+        self.rows = rows
+        self.target_lang = target_lang
+
+    def run(self):
+        try:
+            res = summarize_entries(self.rows, self.target_lang)
+        except Exception as e:
+            res = f"Summary failed: {e}"
+        self.finished.emit(res)
+
+
 class FloatingHUD(QWidget):
     toggle_pause = Signal(bool)
     toggle_mic_mute = Signal(bool)
@@ -501,7 +519,7 @@ class FloatingHUD(QWidget):
 
     def __init__(self):
         super().__init__()
-        self.paused = False
+        self.paused = True
         self.mic_muted = False
         self.remote_muted = False
         self.theme_name = "dark"
@@ -615,20 +633,23 @@ class FloatingHUD(QWidget):
         self.btn_mic.setProperty("state", "on")
         self.btn_mic.clicked.connect(self._on_mic_toggle)
 
-        self.btn_remote = QPushButton("System: ON")
+        self.btn_remote = QPushButton("Sys: ON")
         self.btn_remote.setProperty("state", "on")
         self.btn_remote.clicked.connect(self._on_remote_toggle)
 
-        self.btn_pause = QPushButton("Pause")
+        self.btn_pause = QPushButton("▶ Start")
         self.btn_pause.clicked.connect(self._on_pause)
 
         btn_clear = QPushButton("Clear")
         btn_clear.clicked.connect(self._clear_feed)
 
-        btn_export = QPushButton("Export .md")
+        btn_export = QPushButton("Export")
         btn_export.clicked.connect(self._export_md)
 
-        for w in (self.btn_mic, self.btn_remote, self.btn_pause, btn_clear, btn_export):
+        self.btn_summary = QPushButton("✨ Summary")
+        self.btn_summary.clicked.connect(self._on_summarize)
+
+        for w in (self.btn_mic, self.btn_remote, self.btn_pause, btn_clear, btn_export, self.btn_summary):
             w.setSizePolicy(QSizePolicy.Fixed, QSizePolicy.Fixed)
 
         row2.addWidget(self.lbl_sp)
@@ -642,6 +663,7 @@ class FloatingHUD(QWidget):
         row2.addWidget(self.btn_pause)
         row2.addWidget(btn_clear)
         row2.addWidget(btn_export)
+        row2.addWidget(self.btn_summary)
 
         h_lay.addLayout(row1)
         h_lay.addLayout(row2)
@@ -675,7 +697,7 @@ class FloatingHUD(QWidget):
         sp_top.addStretch()
         sp_top.addWidget(self.sp_meta)
 
-        self.sp_orig = QLabel("Listening to Microphone & System Audio...")
+        self.sp_orig = QLabel("Click '▶ Start' to begin listening...")
         self.sp_orig.setWordWrap(True)
 
         self.sp_trans = QLabel("")
@@ -764,7 +786,7 @@ class FloatingHUD(QWidget):
         t = THEMES[self.theme_name]
         bg = t["pause_bg"] if self.paused else t["on_bg"]
         fg = t["pause_fg"] if self.paused else t["on_fg"]
-        self.status_badge.setText("● PAUSED" if self.paused else "● LIVE")
+        self.status_badge.setText("● READY" if self.paused else "● LIVE")
         self.status_badge.setStyleSheet(
             f"background-color: {bg}; color: {fg}; border-radius: 8px; "
             f"padding: 4px 10px; font-size: 11px; font-weight: 800;"
@@ -772,7 +794,7 @@ class FloatingHUD(QWidget):
 
     def _clear_feed(self):
         self.feed.clear_cards()
-        self.sp_orig.setText("Listening to Microphone & System Audio...")
+        self.sp_orig.setText("Click '▶ Start' to begin listening...")
         self.sp_trans.setText("")
 
     def update_interim(self, speaker: str, text: str):
@@ -806,7 +828,7 @@ class FloatingHUD(QWidget):
 
     def _on_pause(self):
         self.paused = not self.paused
-        self.btn_pause.setText("Resume" if self.paused else "Pause")
+        self.btn_pause.setText("▶ Start" if self.paused else "⏹ Stop")
         self.btn_pause.setProperty("paused", self.paused)
         self.btn_pause.style().unpolish(self.btn_pause)
         self.btn_pause.style().polish(self.btn_pause)
@@ -824,7 +846,7 @@ class FloatingHUD(QWidget):
 
     def _on_remote_toggle(self):
         self.remote_muted = not self.remote_muted
-        self.btn_remote.setText("System: OFF" if self.remote_muted else "System: ON")
+        self.btn_remote.setText("Sys: OFF" if self.remote_muted else "Sys: ON")
         self.btn_remote.setProperty("state", "off" if self.remote_muted else "on")
         self.btn_remote.style().unpolish(self.btn_remote)
         self.btn_remote.style().polish(self.btn_remote)
@@ -863,6 +885,50 @@ class FloatingHUD(QWidget):
                 f.write(f"**{spk}** `{ts}`\n- {orig}\n- **{trans}**\n\n")
         self.hist_status.setText(f"✓ Saved {fname}")
         self.sp_meta.setText(f"Exported {fname}")
+
+    def _on_summarize(self):
+        rows = get_recent_entries(60)
+        if not rows:
+            self.sp_meta.setText("No transcripts to summarize yet.")
+            return
+        self.btn_summary.setEnabled(False)
+        self.btn_summary.setText("Summarizing...")
+        target_lang = self.lang_combo.currentData() or "en"
+        self._sum_worker = SummaryWorker(rows, target_lang)
+        self._sum_worker.finished.connect(self._show_summary_dialog)
+        self._sum_worker.start()
+
+    def _show_summary_dialog(self, summary_text: str):
+        self.btn_summary.setEnabled(True)
+        self.btn_summary.setText("✨ Summary")
+        t = THEMES[self.theme_name]
+        dlg = QDialog(self)
+        dlg.setWindowTitle("VoxBridge — AI Summary")
+        dlg.resize(560, 400)
+        dlg.setStyleSheet(
+            f"QDialog {{ background-color: {t['bg']}; color: {t['text']}; }}"
+            f"QPlainTextEdit {{ background-color: {t['card']}; color: {t['text']}; "
+            f"border: 1px solid {t['card_border']}; border-radius: 10px; padding: 12px; font-size: 14px; }}"
+            f"QPushButton {{ background-color: {t['btn_bg']}; color: {t['text']}; "
+            f"border: 1px solid {t['btn_border']}; border-radius: 8px; padding: 6px 14px; font-weight: 700; }}"
+        )
+        lay = QVBoxLayout(dlg)
+        lay.setContentsMargins(16, 16, 16, 16)
+        lay.setSpacing(10)
+        box = QPlainTextEdit(summary_text)
+        box.setReadOnly(True)
+        box.setFont(QFont(self.fam, 13))
+        btn_row = QHBoxLayout()
+        btn_copy = QPushButton("Copy")
+        btn_copy.clicked.connect(lambda: QApplication.clipboard().setText(summary_text))
+        btn_close = QPushButton("Close")
+        btn_close.clicked.connect(dlg.accept)
+        btn_row.addStretch()
+        btn_row.addWidget(btn_copy)
+        btn_row.addWidget(btn_close)
+        lay.addWidget(box, 1)
+        lay.addLayout(btn_row)
+        dlg.exec()
 
     def closeEvent(self, event):
         self.mini_hud.close()
